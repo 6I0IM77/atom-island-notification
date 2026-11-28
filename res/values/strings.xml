@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">原子岛通知</string>
+    <string name="a11y_label">原子岛通知保活</string>
+    <string name="a11y_desc">仅用于保持原子岛通知服务常驻，不读取屏幕内容，不模拟任何操作。</string>
+</resources>
