@@ -15,7 +15,7 @@ $BT/aapt2 link -o build/base.apk -I "$AJ" \
   --manifest AndroidManifest.xml -R build/res.zip --auto-add-overlay \
   --java build/gen --custom-package com.spark.liveisland \
   --min-sdk-version 31 --target-sdk-version 36 \
-  --version-code 10089 --version-name 1.0.1
+  --version-code 10088 --version-name 1.0.0
 
 $JDK/bin/javac -source 8 -target 8 -Xlint:-options \
   -classpath "$AJ" -d build/classes \

@@ -341,7 +341,7 @@ public final class MainActivity extends Activity {
     private void about() {
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("关于原子岛通知")
-                .setMessage("版本 1.0.1\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。")
+                .setMessage("版本 1.0.0\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。")
                 .setPositiveButton("关闭", null)
                 .create();
         d.show();

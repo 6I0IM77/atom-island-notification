@@ -2,7 +2,7 @@
 
 适用于 vivo / iQOO OriginOS 的免 Root 独立应用：通过通知使用权、无障碍保活与前台服务，把微信、QQ 等应用的消息和第三方通话以实时活动方式送上系统原子岛。**不需要 Root，也不需要 LSPosed 或 Shizuku 改写系统权限。**
 
-当前版本 **1.0.1**（versionCode 10089）。
+当前版本 **1.0.0**（versionCode 10088）。
 
 ## 功能
 
