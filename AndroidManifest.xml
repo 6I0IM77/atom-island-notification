@@ -25,6 +25,7 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
 
     <application
         android:name="com.spark.liveisland.App"
@@ -91,6 +92,18 @@
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="true"/>
         </service>
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true"/>
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.google.android.apps.maps.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
 
         <receiver
             android:name="com.spark.liveisland.Dbg"

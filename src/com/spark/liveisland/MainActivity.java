@@ -73,6 +73,9 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         if (getActionBar() != null) getActionBar().hide();
         p = P.prefs(this);
+        if (!p.getBoolean(P.KEY_BLOCK_RESET, false)) {
+            p.edit().remove(P.KEY_BLOCK_BANNER).putBoolean(P.KEY_BLOCK_RESET, true).apply();
+        }
         Island.channels(this);
         setContentView(build());
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -339,9 +342,28 @@ public final class MainActivity extends Activity {
     }
 
     private void about() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView msg = line("版本 1.0.1\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。", 13, text, false);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+        mp.bottomMargin = dp(12);
+        box.addView(msg, mp);
+
+        box.addView(moreRow(R.drawable.ic_info, "GitHub 仓库",
+                "github.com/6I0IM77/atom-island-notification", v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/6I0IM77/atom-island-notification")));
+            } catch (Throwable t) {
+                Toast.makeText(this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
+            }
+        }));
+
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("关于原子岛通知")
-                .setMessage("版本 1.0.0\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。")
+                .setView(box)
                 .setPositiveButton("关闭", null)
                 .create();
         d.show();
@@ -550,8 +572,9 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        boolean contactAvatar = P.on(this, "call_contact_avatar", true);
-        previewHost.addView(statusStrip(avatarFor(contactAvatar, "话", dpx(100)), "00:12", null, true));
+        boolean contactAvatar = P.on(this, "call_contact_avatar", true) && Display.avatarLeft(this);
+        // 开：联系人头像样例；关：应用图标，与消息预览同一套左侧显示切换逻辑。
+        previewHost.addView(statusStrip(avatarFor(contactAvatar, "微", dpx(100)), "00:12", null, true));
     }
 
     // ---------------- 消息岛 · 内容 ----------------
@@ -807,7 +830,11 @@ public final class MainActivity extends Activity {
 
     private View scopeRow() {
         return actionRow("选择应用", "已选择 " + P.scope(this).size() + " 个应用",
-                v -> AppPicker.show(this, () -> { Bridge.reload(); rebuildKeepingScroll(); }));
+                v -> AppPicker.show(this, () -> {
+                    Bridge.reload();
+                    BannerBlocker.onScopeChanged(MainActivity.this);
+                    rebuildKeepingScroll();
+                }));
     }
 
     private View displayLeftRow() {
@@ -976,8 +1003,12 @@ public final class MainActivity extends Activity {
                 new int[]{accent, dark ? 0xFF3A4859 : 0xFFCFD8E3}));
         sw.setOnCheckedChangeListener((v, checked) -> {
             p.edit().putBoolean(key, checked).apply();
-            if (key.equals("enabled")) KeepAlive.start(this);
-            Bridge.reload();
+            if (P.KEY_BLOCK_BANNER.equals(key)) {
+                BannerBlocker.setEnabled(MainActivity.this, checked);
+            } else {
+                if (key.equals("enabled")) KeepAlive.start(this);
+                Bridge.reload();
+            }
             refreshPreview();
             sw.setTrackTintList(new ColorStateList(
                     new int[][]{{android.R.attr.state_checked}, new int[]{}},

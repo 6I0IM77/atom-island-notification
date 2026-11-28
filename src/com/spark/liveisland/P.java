@@ -14,6 +14,12 @@ final class P {
     static final String CH_SVC = "live_service";
     static final String CH_ISLAND = "island_superx";
     static final Set<String> DEFAULT_SCOPE = new HashSet<>(Arrays.asList("com.tencent.mm", "com.tencent.mobileqq"));
+    /** 全局开关：屏蔽已上岛应用的原 Heads-up 横幅（仅 HIGH→DEFAULT，不使用 NONE）。 */
+    static final String KEY_BLOCK_BANNER = "block_banner";
+    static final String KEY_LEARNED = "learned_channels";
+    static final String KEY_BACKUPS = "channel_backups";
+    /** 一次性迁移标记：重置屏蔽开关后不再回退旧的测试状态。 */
+    static final String KEY_BLOCK_RESET = "block_banner_reset_v1";
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

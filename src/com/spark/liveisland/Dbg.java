@@ -81,6 +81,21 @@ public final class Dbg extends BroadcastReceiver {
                             + " scope=" + P.scope(c));
                     break;
                 }
+                case "banner_dump":
+                case "banner_apply":
+                case "banner_restore": {
+                    String pkg = i.getStringExtra("pkg");
+                    if (pkg == null) {
+                        java.util.Iterator<String> it = P.scope(c).iterator();
+                        pkg = it.hasNext() ? it.next() : c.getPackageName();
+                    }
+                    String out;
+                    if ("banner_dump".equals(cmd)) out = BannerBlocker.probeDump(c, pkg);
+                    else if ("banner_apply".equals(cmd)) out = BannerBlocker.probeApply(c, pkg);
+                    else out = BannerBlocker.probeRestore(c, pkg);
+                    Log.i("LI", "banner probe " + cmd + " pkg=" + pkg + "\n" + out);
+                    break;
+                }
                 case "cancel":
                     Island.cancelAll(c);
                     break;

@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +22,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.text.Collator;
 import java.util.ArrayList;
@@ -123,7 +125,8 @@ final class AppPicker {
         list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
         Adapter adapter = new Adapter(a, rows, draft, cardAlt, border, text, sub, accent);
         list.setAdapter(adapter);
-        root.addView(list, new LinearLayout.LayoutParams(-1, dp(a, 440)));
+        root.addView(list, new LinearLayout.LayoutParams(-1, dp(a, 340)));
+        root.addView(bannerSection(a, dark, text, sub, accent));
 
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
@@ -141,6 +144,61 @@ final class AppPicker {
         d.show();
         d.getButton(DialogInterface.BUTTON_POSITIVE).setTextColor(accent);
         d.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(sub);
+    }
+
+    private static View bannerSection(Activity a, boolean dark, int text, int sub, int accent) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = dp(a, 14);
+        box.setLayoutParams(bp);
+
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(a, 10), 0, dp(a, 6));
+        LinearLayout texts = new LinearLayout(a);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(a);
+        t.setText("屏蔽原应用悬浮通知");
+        t.setTextSize(15);
+        t.setTextColor(text);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView d = new TextView(a);
+        d.setText("关闭已上岛应用的顶部悬浮通知横幅，保留通知栏、声音与震动；需 Shizuku 授权");
+        d.setTextSize(12);
+        d.setTextColor(sub);
+        texts.addView(t);
+        texts.addView(d);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+        Switch sw = new Switch(a);
+        sw.setChecked(P.on(a, P.KEY_BLOCK_BANNER, false));
+        sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        sw.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, new int[]{}},
+                new int[]{accent, dark ? 0xFF3A4859 : 0xFFCFD8E3}));
+        row.addView(sw);
+        box.addView(row);
+
+        TextView stateLine = new TextView(a);
+        stateLine.setTextSize(12);
+        stateLine.setTextColor(sub);
+        Runnable refresh = () -> stateLine.setText(ShizukuBridge.stateText(ShizukuBridge.state()));
+        refresh.run();
+        stateLine.setOnClickListener(v -> {
+            if (ShizukuBridge.state() == ShizukuBridge.State.NOT_AUTHORIZED) {
+                ShizukuBridge.requestPermission();
+            }
+        });
+        box.addView(stateLine);
+
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            P.prefs(a).edit().putBoolean(P.KEY_BLOCK_BANNER, checked).apply();
+            BannerBlocker.setEnabled(a, checked);
+            refresh.run();
+        });
+        return box;
     }
 
     private static Set<String> packages(List<Row> rows) {

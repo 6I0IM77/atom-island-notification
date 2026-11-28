@@ -116,6 +116,9 @@ public final class Bridge extends NotificationListenerService {
             return;
         }
         if (!P.scope(c).contains(pkg)) return;
+        String channelId = n.getChannelId();
+        ChannelLearner.learn(c, pkg, channelId);
+        BannerBlocker.onChannelLearned(c, pkg, channelId);
         if (playback(pkg, n)) return;
         if (data.body.isEmpty()) return;
         String conversation = sbn.getNotification().getShortcutId();

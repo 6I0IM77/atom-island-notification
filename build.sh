@@ -15,13 +15,15 @@ $BT/aapt2 link -o build/base.apk -I "$AJ" \
   --manifest AndroidManifest.xml -R build/res.zip --auto-add-overlay \
   --java build/gen --custom-package com.spark.liveisland \
   --min-sdk-version 31 --target-sdk-version 36 \
-  --version-code 10088 --version-name 1.0.0
+  --version-code 10089 --version-name 1.0.1
 
+CP="$AJ:lib/shizuku-api.jar:lib/shizuku-aidl.jar:lib/shizuku-provider.jar"
 $JDK/bin/javac -source 8 -target 8 -Xlint:-options \
-  -classpath "$AJ" -d build/classes \
+  -classpath "$CP" -d build/classes \
   $(find src build/gen -name "*.java")
 
-$BT/d8 --lib "$AJ" --min-api 31 --output build/dex $(find build/classes -name "*.class")
+$BT/d8 --lib "$AJ" --min-api 31 --output build/dex \
+  $(find build/classes -name "*.class") lib/shizuku-api.jar lib/shizuku-aidl.jar lib/shizuku-provider.jar
 
 cp build/base.apk build/unsigned.apk
 ( cd build/dex && zip -q ../unsigned.apk classes*.dex )
