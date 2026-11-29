@@ -48,6 +48,7 @@ public final class Bridge extends NotificationListenerService {
         super.onListenerConnected();
         instance = this;
         Log.i("LI", "listener connected");
+        LiveWhitelist.ensure(this);
         KeepAlive.start(this);
         KeepAlive.arm(this);
         try {
@@ -60,6 +61,9 @@ public final class Bridge extends NotificationListenerService {
     public void onListenerDisconnected() {
         Log.i("LI", "listener disconnected");
         super.onListenerDisconnected();
+        // 被系统解绑（清后台、强行停止、内存回收）时，权限通常还在；主动请求重绑，
+        // 否则只能等下一次进程启动，表现就是"通知使用权老是被关掉"。
+        Reconnect.request(this);
     }
 
     @Override
@@ -70,6 +74,71 @@ public final class Bridge extends NotificationListenerService {
     }
 
     static boolean connected() { return instance != null; }
+
+    /**
+     * 同一包名下仍在进行的通话通知。微信在响铃 → 通话中的过程中可能换 key，
+     * 旧通知被撤时不能把还在通话的岛卡一起撤掉。
+     */
+    static StatusBarNotification liveCall(String pkg) {
+        Bridge b = instance;
+        if (b == null || pkg == null) return null;
+        try {
+            StatusBarNotification[] active = b.getActiveNotifications();
+            if (active == null) return null;
+            StatusBarNotification best = null;
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null || !pkg.equals(sbn.getPackageName())) continue;
+                Notification n = sbn.getNotification();
+                if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                if (!Calls.isCall(pkg, n) || Calls.finishedCall(n)) continue;
+                if (best == null || sbn.getPostTime() > best.getPostTime()) best = sbn;
+            }
+            return best;
+        } catch (Throwable t) {
+            Log.w("LI", "liveCall failed", t);
+            return null;
+        }
+    }
+
+    /** 调试广播用：把微信当前存活通知的渠道/文本/计时器/按钮原样打出来。 */
+    static String debugWechat() {
+        Bridge b = instance;
+        if (b == null) return "listener not connected";
+        StringBuilder out = new StringBuilder();
+        try {
+            StatusBarNotification[] active = b.getActiveNotifications();
+            if (active == null || active.length == 0) return "no active notifications";
+            int count = 0;
+            for (StatusBarNotification sbn : active) {
+                if (sbn == null || !"com.tencent.mm".equals(sbn.getPackageName())) continue;
+                Notification n = sbn.getNotification();
+                if (n == null) continue;
+                Bundle ex = n.extras;
+                out.append("\nkey=").append(sbn.getKey())
+                        .append(" ch=").append(n.getChannelId())
+                        .append(" flags=0x").append(Integer.toHexString(n.flags))
+                        .append(" cat=").append(n.category)
+                        .append(" when=").append(n.when)
+                        .append(" chrono=").append(ex != null && ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false))
+                        .append(" title=").append(str(ex, Notification.EXTRA_TITLE))
+                        .append(" text=").append(str(ex, Notification.EXTRA_TEXT))
+                        .append(" big=").append(str(ex, Notification.EXTRA_BIG_TEXT))
+                        .append(" sub=").append(str(ex, Notification.EXTRA_SUB_TEXT))
+                        .append(" conv=").append(str(ex, Notification.EXTRA_CONVERSATION_TITLE))
+                        .append(" actions=");
+                if (n.actions != null) {
+                    for (Notification.Action a : n.actions) {
+                        if (a.title != null) out.append('[').append(a.title).append(']');
+                    }
+                }
+                count++;
+            }
+            if (count == 0) return "no wechat notifications";
+            return out.toString();
+        } catch (Throwable t) {
+            return "debugWechat failed: " + t;
+        }
+    }
 
     static void reload() {
         Bridge b = instance;
@@ -108,12 +177,23 @@ public final class Bridge extends NotificationListenerService {
         // 不再以 promoted 资格作为投递门槛；系统不提升级时自动回退为普通通知，superx 扩展参数仍会被原子岛读取。
 
         Payload data = payload(c, sbn);
+        if ("com.tencent.mm".equals(pkg)) {
+            boolean call = Calls.isCall(pkg, n);
+            Log.i("LI", "wechat raw key=" + sbn.getKey()
+                    + " ch=" + n.getChannelId() + " flags=0x" + Integer.toHexString(n.flags)
+                    + " cat=" + n.category + " call=" + call
+                    + " title=" + data.title.replace('\n', '|')
+                    + " body=" + data.body.replace('\n', '|'));
+        }
         // 通话必须先于消息范围和媒体过滤处理，且绝不会另发一张消息卡。
         if (Calls.isCall(pkg, n)) {
+            boolean definite = Calls.definiteCall(n);
             if (P.on(c, "call_island", true) && Calls.accepted(c, pkg)) {
-                Calls.onPosted(c, sbn, data.title, data.avatar);
-            }
-            return;
+                // 明确是通话的通知照旧只走通话岛；靠正文猜出来的「正在呼叫」，如果最后没有
+                // 立起通话岛（就是一条写着呼叫的聊天），继续按消息投递，别把消息吞掉。
+                if (Calls.onPosted(c, sbn, data.title, data.avatar) || definite
+                        || Calls.finishedCall(n)) return;
+            } else return;
         }
         if (!P.scope(c).contains(pkg)) return;
         String channelId = n.getChannelId();

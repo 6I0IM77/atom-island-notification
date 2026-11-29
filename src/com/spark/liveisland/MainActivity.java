@@ -18,6 +18,8 @@ import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import java.util.function.IntConsumer;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
@@ -88,6 +90,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         App.rebind(getApplication());
         KeepAlive.start(this);
+        applyRecents(p.getBoolean(P.KEY_HIDE_BG, false));
         int y = scroll != null ? scroll.getScrollY() : 0;
         setContentView(build());
         if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
@@ -103,22 +106,22 @@ public final class MainActivity extends Activity {
         int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         dark = mode == Configuration.UI_MODE_NIGHT_YES;
         if (dark) {
-            bg = 0xFF0C1421;
-            card = 0xFF1C283A;
-            cardAlt = 0xFF22303F;
-            capsule = 0xFF243246;
-            pillBg = 0xFF2C3B50;
-            border = 0xFF35445A;
+            bg = 0xFF16202E;
+            card = 0xFF1F2B3D;
+            cardAlt = 0xFF253244;
+            capsule = 0xFF2A3850;
+            pillBg = 0xFF32425A;
+            border = 0xFF3D4E66;
             text = 0xFFF2F6FB;
-            sub = 0xFF9DADBE;
+            sub = 0xFFA6B6C7;
             accent = 0xFF6FA8FF;
             accent2 = 0xFFFF87AE;
-            disabled = 0xFF63727F;
-            glassTop = 0xE61C283A;
-            glassBottom = 0xD2151F2E;
-            glassStroke = 0x26FFFFFF;
-            softAccent = 0x246FA8FF;
-            segBg = 0xFF2A3849;
+            disabled = 0xFF6F7E8D;
+            glassTop = 0xE61F2B3D;
+            glassBottom = 0xD218222F;
+            glassStroke = 0x2BFFFFFF;
+            softAccent = 0x266FA8FF;
+            segBg = 0xFF304054;
             stripIcon = 0xFF1C2719;
         } else {
             bg = 0xFFEDF1F7;
@@ -166,7 +169,7 @@ public final class MainActivity extends Activity {
         u = Math.max(0.1f, (wdp - 72f) / 1440f);
 
         FrameLayout root = new FrameLayout(this);
-        root.addView(new Glow(this, bg, glowColors()), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(new Backdrop(this, dark), new FrameLayout.LayoutParams(-1, -1));
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -229,6 +232,50 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 全屏背景：用户提供的蓝色渐变壁纸，按屏幕比例居中裁切。
+     * 浅色模式铺一层由浅到深的白色薄纱，深色模式压一层深蓝黑遮罩，保证两种模式下文字都可读。
+     */
+    private static final class Backdrop extends View {
+        private final Bitmap bmp;
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        private final Paint veilPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix matrix = new Matrix();
+        private final int topColor, bottomColor;
+        private Shader veil;
+
+        Backdrop(Context c, boolean darkMode) {
+            super(c);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            bmp = BitmapFactory.decodeResource(c.getResources(), R.drawable.app_bg, o);
+            // 深色：60% → 80% 深蓝遮罩；浅色：8% → 55% 白色薄纱
+            topColor = darkMode ? 0x99101A29 : 0x1AFFFFFF;
+            bottomColor = darkMode ? 0xCC0A1220 : 0x8CFFFFFF;
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            veil = new LinearGradient(0, 0, 0, Math.max(1, h), topColor, bottomColor,
+                    Shader.TileMode.CLAMP);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (bmp != null && !bmp.isRecycled() && w > 0 && h > 0) {
+                float scale = Math.max(w / (float) bmp.getWidth(), h / (float) bmp.getHeight());
+                float dx = (w - bmp.getWidth() * scale) / 2f;
+                float dy = (h - bmp.getHeight() * scale) / 2f;
+                matrix.setScale(scale, scale);
+                matrix.postTranslate(dx, dy);
+                canvas.drawBitmap(bmp, matrix, paint);
+            }
+            if (veil != null) {
+                veilPaint.setShader(veil);
+                canvas.drawRect(0, 0, w, h, veilPaint);
+            }
+        }
+    }
+
     private LinearLayout titleBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -237,7 +284,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout leftSlot = new LinearLayout(this);
         leftSlot.setGravity(Gravity.CENTER);
-        leftSlot.addView(circleAvatar(R.drawable.ic_avatar, dp(26)),
+        leftSlot.addView(iconView(R.drawable.ic_app_badge, 26),
                 new LinearLayout.LayoutParams(dp(26), dp(26)));
         bar.addView(leftSlot, new LinearLayout.LayoutParams(dp(32), dp(42)));
 
@@ -272,9 +319,17 @@ public final class MainActivity extends Activity {
         }), r2);
         LinearLayout.LayoutParams r3 = new LinearLayout.LayoutParams(-1, -2);
         r3.topMargin = dp(10);
+        LinearLayout hide = new LinearLayout(this);
+        hide.setOrientation(LinearLayout.VERTICAL);
+        hide.setPadding(dp(14), dp(2), dp(14), dp(2));
+        hide.setBackground(round(softAccent, 18));
+        hide.addView(switchRow("隐藏软件的后台", "开启后不出现在最近任务（多任务）列表；常驻固定通知与后台服务照旧", P.KEY_HIDE_BG, false));
+        box.addView(hide, r3);
+        LinearLayout.LayoutParams r4 = new LinearLayout.LayoutParams(-1, -2);
+        r4.topMargin = dp(10);
         box.addView(moreRow(R.drawable.ic_info, "关于", "版本与应用说明", v -> {
             dismissCurrent(); about();
-        }), r3);
+        }), r4);
 
         currentDialog = new AlertDialog.Builder(this).setView(box).create();
         currentDialog.show();
@@ -601,7 +656,7 @@ public final class MainActivity extends Activity {
         box.addView(divider());
         box.addView(switchRow("所有应用通话上岛", "关闭后仅微信、QQ、TIM；系统电话不接管", "call_island_all", true));
         box.addView(divider());
-        box.addView(sliderRow("计时延迟", "call_settle_ms", 300, 0, 800, 50, "毫秒"));
+        box.addView(sliderRow("计时延迟补偿", "call_settle_ms", 2000, 0, 3000, 100, "毫秒"));
         box.addView(divider());
         return box;
     }
@@ -747,9 +802,16 @@ public final class MainActivity extends Activity {
         boolean allow = notificationsOn();
 
         String listenerText = connected ? "已授权，监听服务已连接"
-                : granted ? "已授权但服务未连接，请关开后重绑" : "未授权，收不到通知";
-        content.addView(stateRow("通知使用权", listenerText, connected ? null : granted ? "去重绑" : "去开启",
-                connected, v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+                : granted ? "已授权但服务未连接，正在自动重绑" : "已被系统关闭，收不到通知";
+        content.addView(stateRow("通知使用权", listenerText, connected ? null : granted ? "立即重绑" : "去开启",
+                connected, v -> {
+                    if (granted && !connected) {
+                        Reconnect.request(MainActivity.this);
+                        toast("已请求系统重新绑定，若仍无效请到系统设置里关开一次");
+                    } else {
+                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    }
+                }));
         content.addView(stateRow("无障碍保活", a11y ? "已开启，后台不易被清理" : "未开启，后台容易被清理",
                 a11y ? null : "去开启", a11y, v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         content.addView(stateRow("系统「显示实时活动」", promoted ? "已具备上岛资格，若岛上无卡片请到系统设置确认开关"
@@ -771,7 +833,8 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        row.setPadding(dp(12), dp(7), dp(12), dp(7));
+        row.setBackground(round(dark ? 0x33000000 : 0x59FFFFFF, 999));
 
         row.addView(iconView(R.drawable.ic_heart, 15));
         TextView t = line("支持作者", 12, sub, false);
@@ -892,7 +955,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < cells.length; i++) {
             boolean on = i == selected;
             cells[i].setTextColor(on ? Color.WHITE : sub);
-            cells[i].setBackground(round(on ? accent : (dark ? 0xFF283344 : 0xFFEDF1F7), 12));
+            cells[i].setBackground(round(on ? accent : (dark ? 0xFF2D3C50 : 0xFFEDF1F7), 12));
         }
     }
 
@@ -980,7 +1043,21 @@ public final class MainActivity extends Activity {
 
     private String valueText(int value, String unit) {
         if (unit.equals("秒")) return value + " 秒";
-        return value == 0 ? "立即" : value + " ms";
+        return value == 0 ? "不补偿" : value + " ms";
+    }
+
+    /** 把本应用的任务从最近任务（多任务）列表里隐藏 / 恢复。 */
+    private void applyRecents(boolean exclude) {
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            java.util.List<android.app.ActivityManager.AppTask> tasks = am.getAppTasks();
+            int n = tasks == null ? 0 : tasks.size();
+            if (tasks != null) for (android.app.ActivityManager.AppTask t : tasks) t.setExcludeFromRecents(exclude);
+            android.util.Log.i("LI", "recents exclude=" + exclude + " tasks=" + n);
+        } catch (Throwable t) {
+            android.util.Log.w("LI", "recents exclude failed", t);
+        }
     }
 
     private View switchRow(String title, String detail, String key, boolean def) {
@@ -1000,19 +1077,23 @@ public final class MainActivity extends Activity {
         sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         sw.setTrackTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, new int[]{}},
-                new int[]{accent, dark ? 0xFF3A4859 : 0xFFCFD8E3}));
+                new int[]{accent, dark ? 0xFF3F4E62 : 0xFFCFD8E3}));
         sw.setOnCheckedChangeListener((v, checked) -> {
             p.edit().putBoolean(key, checked).apply();
             if (P.KEY_BLOCK_BANNER.equals(key)) {
                 BannerBlocker.setEnabled(MainActivity.this, checked);
             } else {
-                if (key.equals("enabled")) KeepAlive.start(this);
+                if (P.KEY_HIDE_BG.equals(key)) {
+                    applyRecents(checked);
+                } else if (key.equals("enabled")) {
+                    KeepAlive.start(this);
+                }
                 Bridge.reload();
             }
             refreshPreview();
             sw.setTrackTintList(new ColorStateList(
                     new int[][]{{android.R.attr.state_checked}, new int[]{}},
-                    new int[]{accent, dark ? 0xFF3A4859 : 0xFFCFD8E3}));
+                    new int[]{accent, dark ? 0xFF3F4E62 : 0xFFCFD8E3}));
         });
         row.addView(sw);
         row.setOnClickListener(v -> sw.toggle());

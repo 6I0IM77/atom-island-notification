@@ -10,5 +10,7 @@ public final class Boot extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         KeepAlive.start(c);
         KeepAlive.arm(c);
+        LiveWhitelist.ensure(c);
+        Reconnect.request(c);
     }
 }

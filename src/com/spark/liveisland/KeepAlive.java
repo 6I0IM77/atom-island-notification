@@ -77,6 +77,8 @@ public final class KeepAlive extends Service {
         } catch (Throwable ignored) {
         }
         arm(this);
+        // 心跳/开机/覆盖安装都会重新进来：权限还在但服务没绑上时补一次重绑请求。
+        Reconnect.request(this);
         return START_STICKY;
     }
 

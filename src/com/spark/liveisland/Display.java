@@ -44,10 +44,9 @@ final class Display {
         }
     }
 
-    /** 折叠胶囊里的文字：右侧内容时是“名字：正文”，右侧名字时只有名字。 */
+    /** 折叠胶囊里的文字：右侧内容时只放消息正文，右侧名字时只有名字。 */
     static String capsule(Context c, String app, String sender, String body, int unread) {
         String name = sender == null ? "" : sender.trim();
-        String plain = body == null ? "" : body.replace('\n', ' ').trim();
         if (!contentRight(c)) {
             String text = name;
             if (P.on(c, "show_count", true) && unread > 0) {
@@ -56,24 +55,47 @@ final class Display {
             return clip(text, 24);
         }
         // 胶囊只有一个文本位，且宽度只够 8 个汉字；超过就会被截断成跑马灯。
-        // 左侧"图+文"那一栏是 vivo 给白名单应用的私有协议，第三方发通知时会被系统剥掉，
-        // 所以只能把名字和正文放在同一个文本位里，控制在 8 字以内不滚动。
-        String text = clip(name + "·" + plain, 8);
+        // 只放最右边那条消息正文，不再拼联系人名字和“[N条]”前缀。
+        String text = clip(message(sender, body), 8);
         if (P.on(c, "show_count", true) && unread > 0) {
             text += " · " + unreadLabel(unread);
         }
         return text;
     }
 
+    /** 展开卡片标题始终显示联系人/会话名；消息内容模式只影响正文和胶囊。 */
     static String title(Context c, String app, String sender) {
         return sender;
     }
 
-    /** 展开卡片正文：始终显示消息内容；「右侧显示」只影响胶囊文案，不再把正文压成“新消息”。 */
-    static String body(Context c, String app, String body) {
-        if (body == null) return "新消息";
-        String text = body.replace('\n', ' ').trim();
+    /** 展开卡片正文：内容模式只显示通知里最右边的消息正文。 */
+    static String body(Context c, String app, String sender, String body) {
+        String text = message(sender, body);
         return text.isEmpty() ? "新消息" : text;
+    }
+
+    /**
+     * 从通知正文里取出真正的消息内容：
+     * “[6条]小号1: 1111” -> “1111”；“小号1: 1111” -> “1111”。
+     * 只剥通知自带的“N条”和会话名前缀，正文中间再出现冒号不会被截断。
+     */
+    static String message(String sender, String body) {
+        String text = body == null ? "" : body.replace('\n', ' ').trim();
+        String name = sender == null ? "" : sender.trim();
+        // 先反复剥掉可能叠在前面的“[6条]”“6条”这一类未读计数前缀。
+        for (int i = 0; i < 3; i++) {
+            String before = text;
+            text = text.replaceFirst("^\\s*\\[\\s*\\d+\\s*条\\s*\\]\\s*", "");
+            text = text.replaceFirst("^\\s*\\d+\\s*条\\s*[：:]?\\s*", "");
+            if (text.equals(before)) break;
+        }
+        // 再剥掉标题里的会话名/联系人名，例如“小号1: ”“Nina：”。
+        if (!name.isEmpty()) {
+            if (text.startsWith(name + ":") || text.startsWith(name + "：")) {
+                text = text.substring(name.length() + 1).trim();
+            }
+        }
+        return text;
     }
 
     static String unreadLabel(int count) {

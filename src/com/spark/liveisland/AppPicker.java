@@ -77,13 +77,13 @@ final class AppPicker {
         boolean dark = (a.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        int card = dark ? 0xFF1C283A : 0xFFFFFFFF;
-        int cardAlt = dark ? 0xFF22303F : 0xFFF2F6FC;
-        int border = dark ? 0xFF35445A : 0xFFE2E8F1;
+        int card = dark ? 0xFF1F2B3D : 0xFFFFFFFF;
+        int cardAlt = dark ? 0xFF253244 : 0xFFF2F6FC;
+        int border = dark ? 0xFF3D4E66 : 0xFFE2E8F1;
         int text = dark ? 0xFFF2F6FB : 0xFF16202C;
-        int sub = dark ? 0xFF9DADBE : 0xFF6B7C8F;
+        int sub = dark ? 0xFFA6B6C7 : 0xFF6B7C8F;
         int accent = dark ? 0xFF6FA8FF : 0xFF2F7BFF;
-        int segBg = dark ? 0xFF2A3849 : 0xFFE6ECF5;
+        int segBg = dark ? 0xFF304054 : 0xFFE6ECF5;
         int softAccent = dark ? 0x246FA8FF : 0x1F2F7BFF;
 
         Set<String> draft = new HashSet<>(P.scope(a));
@@ -177,7 +177,7 @@ final class AppPicker {
         sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         sw.setTrackTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, new int[]{}},
-                new int[]{accent, dark ? 0xFF3A4859 : 0xFFCFD8E3}));
+                new int[]{accent, dark ? 0xFF3F4E62 : 0xFFCFD8E3}));
         row.addView(sw);
         box.addView(row);
 

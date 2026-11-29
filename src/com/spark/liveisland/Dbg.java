@@ -38,6 +38,16 @@ public final class Dbg extends BroadcastReceiver {
                     Island.testIcon(c, pkg == null ? c.getPackageName() : pkg);
                     break;
                 }
+                case "rawmsg": {
+                    String pkg = i.getStringExtra("pkg");
+                    String sender = i.getStringExtra("sender");
+                    String body = i.getStringExtra("body");
+                    if (pkg == null) pkg = "com.tencent.mm";
+                    if (sender == null) sender = "小号1";
+                    if (body == null) body = "[6条]小号1: 1111";
+                    Island.testRawMessage(c, pkg, sender, body);
+                    break;
+                }
                 case "progress":
                     Island.testProgress(c);
                     break;
@@ -102,6 +112,18 @@ public final class Dbg extends BroadcastReceiver {
                 case "fgs":
                     KeepAlive.start(c);
                     break;
+                case "live":
+                    Log.i("LI", "live whitelist=" + LiveWhitelist.dump(c));
+                    LiveWhitelist.ensure(c);
+                    break;
+                case "notifdump":
+                    Log.i("LI", "wechat notifications\n" + Bridge.debugWechat());
+                    break;
+                case "audioprobe": {
+                    String pkg = i.getStringExtra("pkg");
+                    Log.i("LI", "audio probe\n" + CallAudio.debug(pkg));
+                    break;
+                }
                 default:
                     Log.i("LI", "dbg unknown cmd=" + cmd);
             }

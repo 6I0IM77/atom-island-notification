@@ -18,6 +18,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
@@ -113,12 +114,14 @@ final class Island {
         if (e == null) return;
         String app = P.label(c, e.pkg);
         String sender = TextUtils.isEmpty(e.title) ? app : e.title;
+        String title = Display.title(c, app, sender);
+        String body = Display.body(c, app, sender, e.body);
         int unread = MsgStore.unread(e.pkg);
         try {
             Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle(Display.title(c, app, sender))
-                    .setContentText(Display.body(c, app, e.body))
+                    .setContentTitle(title)
+                    .setContentText(body)
                     .setOngoing(true)
                     .setShowWhen(true)
                     .setWhen(e.receivedAt)
@@ -128,20 +131,21 @@ final class Island {
                     .setNumber(unread)
                     .setOnlyAlertOnce(true)
                     .addExtras(promoted())
-                    .addExtras(capsuleTitle(Display.title(c, app, sender)));
+                    .addExtras(capsuleTitle(title));
             if (P.on(c, "show_count", true) && unread > 0) {
                 b.setSubText(Display.unreadLabel(unread) + " 条未读");
             }
-            // 左侧选头像时优先联系人头像，取不到退回应用图标；左侧选图标时始终用应用图标。
-            Bitmap portrait = Display.avatarLeft(c) ? e.avatar : null;
+            // 左侧选头像时优先联系人头像；选应用图标时显示来源应用的图标，
+            // 只有取不到来源图标时才退回本应用图标。
+            boolean avatarLeft = Display.avatarLeft(c) && e.avatar != null;
+            Bitmap portrait = avatarLeft ? e.avatar : appIcon(c, e.pkg);
+            if (portrait == null) portrait = brandIcon(c);
             // QQ 的联系人头像本身就是圆形，单独适配：头像做圆形裁切；应用图标仍走圆角方块。
-            boolean circleAvatar = portrait != null && QQ_PKG.equals(e.pkg);
-            if (portrait == null) portrait = appIcon(c, e.pkg);
+            boolean circleAvatar = avatarLeft && QQ_PKG.equals(e.pkg);
             applyIcons(b, portrait, circleAvatar);
             PendingIntent click = e.click != null ? e.click : launch(c, e.pkg);
             b.setContentIntent(click);
-            b.addExtras(superx(portrait, Display.title(c, app, sender),
-                    Display.body(c, app, e.body), "NAVIGATION", click));
+            b.addExtras(superx(portrait, title, body, "NAVIGATION", click));
             long timeout = hideMs(c, e.receivedAt);
             if (timeout > 0) b.setTimeoutAfter(timeout);
             postSuperX(c, e.id, b);
@@ -196,31 +200,49 @@ final class Island {
 
     /** 展开卡正文：接通后计时跟在"通话中"后面，形如「通话中：00:13」。 */
     static String callText(boolean connected, boolean timed, long since) {
-        if (!connected) return "正在呼叫";
+        return callText(connected, timed, since, 0);
+    }
+
+    static String callText(boolean connected, boolean timed, long since, long sinceMono) {
+        if (!connected) return "正在呼叫中";
         if (!timed) return "通话中";
-        return "通话中：" + elapsedClock(since);
+        return "通话中：" + elapsedClock(since, sinceMono);
     }
 
     /** 折叠胶囊：只显示计时；没接通时只显示状态。 */
     static String callCapsule(boolean connected, boolean timed, long since) {
-        if (!connected) return "正在呼叫";
-        if (!timed) return "通话中";
-        return elapsedClock(since);
+        return callCapsule(connected, timed, since, 0);
     }
 
-    private static String elapsedClock(long since) {
-        long elapsed = since > 0 ? Math.max(0L, (System.currentTimeMillis() - since) / 1000L) : 0L;
+    static String callCapsule(boolean connected, boolean timed, long since, long sinceMono) {
+        if (!connected) return "正在呼叫中";
+        if (!timed) return "通话中";
+        return elapsedClock(since, sinceMono);
+    }
+
+    /** sinceMono 用 elapsedRealtime 算秒；没有它时才退回墙钟，避免系统校时把计时往前跳。 */
+    private static String elapsedClock(long since, long sinceMono) {
+        long elapsed = 0;
+        if (sinceMono > 0) {
+            elapsed = Math.max(0L, (SystemClock.elapsedRealtime() - sinceMono) / 1000L);
+        } else if (since > 0) {
+            long now = System.currentTimeMillis();
+            long base = since;
+            // 兼容旧的测试卡：since 可能是“N 秒前”的墙钟时间。
+            if (base > now) base = now;
+            elapsed = Math.max(0L, (now - base) / 1000L);
+        }
         long h = elapsed / 3600L, m = (elapsed % 3600L) / 60L, sec = elapsed % 60L;
         return h > 0 ? String.format("%02d:%02d:%02d", h, m, sec)
                 : String.format("%02d:%02d", m, sec);
     }
 
     static void postCall(Context c, android.service.notification.StatusBarNotification sbn,
-            String who, Bitmap avatar, boolean connected, boolean timed, long since) {
+            String who, Bitmap avatar, boolean connected, boolean timed, long since, long sinceMono) {
         Notification src = sbn.getNotification();
         String pkg = sbn.getPackageName();
-        String state = callText(connected, timed, since);
-        String capsule = callCapsule(connected, timed, since);
+        String state = callText(connected, timed, since, sinceMono);
+        String capsule = callCapsule(connected, timed, since, sinceMono);
         try {
             Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
                     .setSmallIcon(R.drawable.ic_stat)
@@ -237,9 +259,11 @@ final class Island {
             b.setUsesChronometer(false).setWhen(since > 0 ? since : sbn.getPostTime());
             PendingIntent click = src.contentIntent != null ? src.contentIntent : launch(c, pkg);
             b.setContentIntent(click);
-            Bitmap icon = P.on(c, "call_contact_avatar", true) && avatar != null ? avatar : appIcon(c, pkg);
-            // QQ 通话头像同样是圆形，与消息卡保持一致；其他 App 仍走圆角方块。
-            applyIcons(b, icon, avatar != null && QQ_PKG.equals(pkg));
+            boolean avatarLeft = P.on(c, "call_contact_avatar", true) && avatar != null;
+            Bitmap icon = avatarLeft ? avatar : appIcon(c, pkg);
+            if (icon == null) icon = brandIcon(c);
+            // QQ 通话头像同样是圆形，与消息卡保持一致；应用图标仍走圆角方块。
+            applyIcons(b, icon, avatarLeft && QQ_PKG.equals(pkg));
             b.addExtras(superx(icon, TextUtils.isEmpty(who) ? P.label(c, pkg) : who, state, "INCALLING", click));
             postSuperX(c, CALL_ID, b);
         } catch (Throwable t) {
@@ -397,6 +421,14 @@ final class Island {
         postSuperX(c, 9996, b);
     }
 
+    /** 用原始通知正文发一条测试消息，核对“N条 + 联系人:”前缀剥离后的显示。 */
+    static void testRawMessage(Context c, String pkg, String sender, String body) {
+        long now = System.currentTimeMillis();
+        MsgStore.Entry e = MsgStore.post("test|raw|" + now, pkg, sender, sender, body,
+                "raw|" + now, 1, launch(c, pkg), null, now);
+        if (e != null) postMessage(c, e);
+    }
+
     /** 用指定包的图标发一条测试消息，用于核对胶囊里应用图标的裁切与铺满。 */
     static void testIcon(Context c, String pkg) {
         if (TextUtils.isEmpty(pkg)) pkg = c.getPackageName();
@@ -434,8 +466,9 @@ final class Island {
             String label = "小号1";
             Bitmap avatar = resBitmap(c, R.drawable.sample_avatar);
             long since = System.currentTimeMillis() - Math.max(0, sec) * 1000L;
-            String text = callText(true, true, since);
-            String cap = callCapsule(true, true, since);
+            long mono = SystemClock.elapsedRealtime() - Math.max(0, sec) * 1000L;
+            String text = callText(true, true, since, mono);
+            String cap = callCapsule(true, true, since, mono);
             Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
                     .setSmallIcon(R.drawable.ic_stat).setContentTitle(label)
                     .setContentText(text).setOngoing(true).setShowWhen(true).setWhen(since)
@@ -456,6 +489,11 @@ final class Island {
     }
 
     static Bitmap appIcon(Context c, String pkg) {
+        // 本应用自己的卡片（测试消息/测试通话/自检）固定使用新图标，避免走 PackageManager 拿到旧缓存。
+        if (pkg != null && pkg.equals(c.getPackageName())) {
+            Bitmap own = resBitmap(c, R.drawable.ic_app_badge);
+            if (own != null) return own;
+        }
         try {
             PackageManager pm = c.getPackageManager();
             Drawable d = null;
@@ -466,6 +504,11 @@ final class Island {
             if (d == null) d = pm.getApplicationIcon(pkg).mutate();
             return toBitmap(c, d);
         } catch (Throwable t) { return null; }
+    }
+
+    /** 岛卡左槽统一使用本应用的新图标；联系人头像可用时仍优先头像。 */
+    static Bitmap brandIcon(Context c) {
+        return resBitmap(c, R.drawable.ic_app_badge);
     }
 
     static Bitmap resBitmap(Context c, int resId) {
