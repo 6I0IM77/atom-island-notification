@@ -788,10 +788,6 @@ public final class MainActivity extends Activity {
     private LinearLayout pickupCard() {
         LinearLayout box = section(R.drawable.ic_check, "取件码 · 快递与驿站");
         box.addView(switchRow("自动识别取件码", "购物 / 快递通知、短信和聊天转发都会识别；没有取件码时显示“待取件”", "pickup_enabled", true));
-        box.addView(divider());
-        TextView note = line("取件卡默认保留 48 小时，收到“已取出 / 已失效”后自动撤岛。普通消息同时到达时，主位 / 侧位由系统实时活动排布决定。", 12, sub, false);
-        note.setPadding(0, dp(10), 0, dp(4));
-        box.addView(note);
         return box;
     }
 
