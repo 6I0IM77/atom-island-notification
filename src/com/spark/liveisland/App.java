@@ -11,6 +11,8 @@ public final class App extends Application {
         migrateCallLead(this);
         Island.channels(this);
         LiveWhitelist.ensure(this);
+        ListenerGuard.ensure(this);
+        ListenerGuard.ensurePromoted(this);
         rebind(this);
         KeepAlive.start(this);
         KeepAlive.arm(this);

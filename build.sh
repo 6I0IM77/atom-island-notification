@@ -15,7 +15,7 @@ $BT/aapt2 link -o build/base.apk -I "$AJ" \
   --manifest AndroidManifest.xml -R build/res.zip --auto-add-overlay \
   --java build/gen --custom-package com.spark.liveisland \
   --min-sdk-version 31 --target-sdk-version 36 \
-  --version-code 100117 --version-name 1.0.2
+  --version-code 100118 --version-name 1.0.3
 
 CP="$AJ:lib/shizuku-api.jar:lib/shizuku-aidl.jar:lib/shizuku-provider.jar"
 $JDK/bin/javac -source 8 -target 8 -Xlint:-options \

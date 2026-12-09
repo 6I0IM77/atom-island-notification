@@ -12,5 +12,8 @@ public final class Boot extends BroadcastReceiver {
         KeepAlive.arm(c);
         LiveWhitelist.ensure(c);
         Reconnect.request(c);
+        ListenerGuard.ensure(c);
+        // 锁屏期间投递的 promoted 通知，解锁后不一定恢复成原子岛，补一次取件卡。
+        if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) Pickup.restore(c);
     }
 }

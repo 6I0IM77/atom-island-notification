@@ -77,8 +77,11 @@ public final class KeepAlive extends Service {
         } catch (Throwable ignored) {
         }
         arm(this);
-        // 心跳/开机/覆盖安装都会重新进来：权限还在但服务没绑上时补一次重绑请求。
+        // 心跳/开机/覆盖安装都会重新进来：权限还在但服务没绑上时补一次重绑请求；
+        // 如果连系统开关都被 OEM 关了，再用 Shizuku 把监听权限补回来。
         Reconnect.request(this);
+        ListenerGuard.ensure(this);
+        ListenerGuard.ensurePromoted(this);
         return START_STICKY;
     }
 

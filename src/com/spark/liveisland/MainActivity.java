@@ -46,19 +46,30 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 public final class MainActivity extends Activity {
     private static final int OK_GREEN = 0xFF33C07A;
+    private static final String REPO = "https://github.com/6I0IM77/atom-island-notification";
+    private static final String RELEASES_API = "https://api.github.com/repos/6I0IM77/atom-island-notification/releases/latest";
     private static final int WARN_AMBER = 0xFFF2A33C;
 
     private SharedPreferences p;
     private LinearLayout col;
     private ScrollView scroll;
     private LinearLayout previewHost;
+    private TextView scopeSummary;
     private Button segMsg;
     private Button segCall;
     private String previewKind = "message";
@@ -91,6 +102,9 @@ public final class MainActivity extends Activity {
         App.rebind(getApplication());
         KeepAlive.start(this);
         applyRecents(p.getBoolean(P.KEY_HIDE_BG, false));
+        Pickup.migrate(this);
+        ListenerGuard.ensure(this);
+        ListenerGuard.ensurePromoted(this);
         int y = scroll != null ? scroll.getScrollY() : 0;
         setContentView(build());
         if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
@@ -186,6 +200,7 @@ public final class MainActivity extends Activity {
         col.addView(titleBar());
         col.addView(previewCard(), gap(26));
         col.addView(messageCard(), gap(14));
+        col.addView(pickupCard(), gap(14));
         col.addView(callCard(), gap(14));
         col.addView(retentionCard(), gap(14));
         col.addView(tipsCard(), gap(14));
@@ -306,30 +321,41 @@ public final class MainActivity extends Activity {
         int pad = dp(18);
         box.setPadding(pad, dp(10), pad, dp(10));
 
-        LinearLayout.LayoutParams r1 = new LinearLayout.LayoutParams(-1, -2);
-        r1.bottomMargin = dp(10);
-        box.addView(moreRow(R.drawable.ic_spark, "自检与测试", "发送测试消息、通话与挂断卡片", v -> {
-            dismissCurrent(); testDialog();
-        }), r1);
+        LinearLayout.LayoutParams r0 = new LinearLayout.LayoutParams(-1, -2);
+        r0.bottomMargin = dp(10);
+        box.addView(moreRow(R.drawable.ic_msg, "选择应用", "已选择 " + P.scope(this).size() + " 个应用", v -> {
+            dismissCurrent();
+            AppPicker.show(this, () -> {
+                Bridge.reload();
+                BannerBlocker.onScopeChanged(MainActivity.this);
+                updateScopeSummary();
+                refreshPreview();
+                // 从设置页进入应用选择，完成后回到设置页，而不是直接落在主菜单。
+                rebuildKeepingScroll();
+                moreDialog();
+            });
+        }), r0);
         LinearLayout.LayoutParams r2 = new LinearLayout.LayoutParams(-1, -2);
         r2.topMargin = dp(10);
         r2.bottomMargin = dp(10);
         box.addView(moreRow(R.drawable.ic_check, "权限申请与运行状态", "通知使用权、无障碍、实时活动等", v -> {
             dismissCurrent(); statusDialog();
         }), r2);
-        LinearLayout.LayoutParams r3 = new LinearLayout.LayoutParams(-1, -2);
-        r3.topMargin = dp(10);
-        LinearLayout hide = new LinearLayout(this);
-        hide.setOrientation(LinearLayout.VERTICAL);
-        hide.setPadding(dp(14), dp(2), dp(14), dp(2));
-        hide.setBackground(round(softAccent, 18));
-        hide.addView(switchRow("隐藏软件的后台", "开启后不出现在最近任务（多任务）列表；常驻固定通知与后台服务照旧", P.KEY_HIDE_BG, false));
-        box.addView(hide, r3);
         LinearLayout.LayoutParams r4 = new LinearLayout.LayoutParams(-1, -2);
         r4.topMargin = dp(10);
         box.addView(moreRow(R.drawable.ic_info, "关于", "版本与应用说明", v -> {
             dismissCurrent(); about();
         }), r4);
+
+        // 隐藏后台放到设置页最底部，避免夹在权限和关于之间。
+        LinearLayout.LayoutParams r5 = new LinearLayout.LayoutParams(-1, -2);
+        r5.topMargin = dp(10);
+        LinearLayout hide = new LinearLayout(this);
+        hide.setOrientation(LinearLayout.VERTICAL);
+        hide.setPadding(dp(14), dp(2), dp(14), dp(2));
+        hide.setBackground(round(softAccent, 18));
+        hide.addView(switchRow("隐藏软件的后台", "开启后不出现在最近任务（多任务）列表；常驻固定通知与后台服务照旧", P.KEY_HIDE_BG, false));
+        box.addView(hide, r5);
 
         currentDialog = new AlertDialog.Builder(this).setView(box).create();
         currentDialog.show();
@@ -390,7 +416,11 @@ public final class MainActivity extends Activity {
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("权限申请与运行状态")
                 .setView(sv)
-                .setPositiveButton("关闭", null)
+                .setPositiveButton("完成", (dialog, which) -> {
+                    dialog.dismiss();
+                    // 和选择应用一致：二级页操作完成后回到设置页。
+                    moreDialog();
+                })
                 .create();
         d.show();
         d.getWindow().setBackgroundDrawable(glassCard());
@@ -401,20 +431,27 @@ public final class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), dp(8));
 
-        TextView msg = line("版本 1.0.1\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。", 13, text, false);
+        TextView msg = line("版本 " + versionName() + "\n6I0IM77\n\n独立免 root 版，通过通知使用权与无障碍让消息、通话以实时活动方式上岛。", 13, text, false);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
         mp.bottomMargin = dp(12);
         box.addView(msg, mp);
 
         box.addView(moreRow(R.drawable.ic_info, "GitHub 仓库",
-                "github.com/6I0IM77/atom-island-notification", v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/6I0IM77/atom-island-notification")));
-            } catch (Throwable t) {
-                Toast.makeText(this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
-            }
-        }));
+                "github.com/6I0IM77/atom-island-notification", v -> openUrl(REPO)));
+
+        final TextView result = line("点击下方按钮检测 GitHub 上的最新版本", 12, sub, false);
+        result.setPadding(0, dp(10), 0, 0);
+        result.setLineSpacing(dp(3), 1);
+        final TextView check = line("检测更新", 15, Color.WHITE, true);
+        check.setGravity(Gravity.CENTER);
+        check.setMinHeight(dp(48));
+        check.setPadding(dp(14), dp(12), dp(14), dp(12));
+        check.setBackground(round(accent, 14));
+        check.setOnClickListener(v -> checkLatest(check, result));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.topMargin = dp(14);
+        box.addView(check, cp);
+        box.addView(result);
 
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("关于原子岛通知")
@@ -423,6 +460,106 @@ public final class MainActivity extends Activity {
                 .create();
         d.show();
         d.getWindow().setBackgroundDrawable(glassCard());
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception e) { return "1.0.3"; }
+    }
+
+    private void checkLatest(TextView button, TextView result) {
+        if (!button.isEnabled()) return;
+        button.setEnabled(false);
+        button.setAlpha(.58f);
+        button.setText("检测中…");
+        result.setTextColor(sub);
+        result.setText("正在连接 GitHub…");
+        result.setClickable(false);
+        new Thread(() -> {
+            String tag = null, html = REPO, asset = null, error = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
+                c.setConnectTimeout(9000);
+                c.setReadTimeout(9000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "Atom-Island-Notification/" + versionName());
+                int code = c.getResponseCode();
+                if (code == 200) {
+                    JSONObject o = new JSONObject(read(c.getInputStream()));
+                    tag = o.optString("tag_name", "");
+                    if (tag.isEmpty()) tag = null;
+                    String h = o.optString("html_url", "");
+                    if (!h.isEmpty()) html = h;
+                    JSONArray assets = o.optJSONArray("assets");
+                    if (assets != null) for (int i = 0; i < assets.length(); i++) {
+                        JSONObject item = assets.optJSONObject(i);
+                        String name = item == null ? null : item.optString("name", "");
+                        if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                            asset = item.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                } else {
+                    error = "HTTP " + code;
+                }
+                c.disconnect();
+            } catch (Exception e) {
+                error = e.getClass().getSimpleName();
+            }
+            final String ft = tag, fh = html, fa = asset, fe = error;
+            runOnUiThread(() -> {
+                button.setEnabled(true);
+                button.setAlpha(1f);
+                button.setText("检测更新");
+                if (ft == null) {
+                    result.setTextColor(sub);
+                    result.setText("检测失败，请检查网络后重试" + (fe == null ? "" : "（" + fe + "）"));
+                    return;
+                }
+                int cmp = compareVersions(ft, versionName());
+                if (cmp > 0) {
+                    final String url = fa == null || fa.isEmpty() ? fh : fa;
+                    result.setTextColor(accent);
+                    result.setText("发现新版本 " + ft + "  ·  点击这里打开下载页");
+                    result.setClickable(true);
+                    result.setOnClickListener(v -> openUrl(url));
+                } else {
+                    result.setTextColor(sub);
+                    result.setText("已是最新版本  ·  " + ft);
+                    result.setClickable(false);
+                }
+            });
+        }, "update-check").start();
+    }
+
+    private static String read(InputStream in) throws Exception {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            StringBuilder out = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) out.append(line);
+            return out.toString();
+        }
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] x = a.replaceFirst("^[vV]", "").split("[.-]");
+        String[] y = b.replaceFirst("^[vV]", "").split("[.-]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int xi = i < x.length ? parseInt(x[i]) : 0;
+            int yi = i < y.length ? parseInt(y[i]) : 0;
+            if (xi != yi) return xi > yi ? 1 : -1;
+        }
+        return 0;
+    }
+
+    private static int parseInt(String s) {
+        try { return Integer.parseInt(s.replaceAll("[^0-9].*", "")); }
+        catch (Exception e) { return 0; }
+    }
+
+    private void openUrl(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+        catch (Throwable t) { toast("未找到可打开链接的应用"); }
     }
 
     // ---------------- 实时预览 ----------------
@@ -648,6 +785,16 @@ public final class MainActivity extends Activity {
         return box;
     }
 
+    private LinearLayout pickupCard() {
+        LinearLayout box = section(R.drawable.ic_check, "取件码 · 快递与驿站");
+        box.addView(switchRow("自动识别取件码", "购物 / 快递通知、短信和聊天转发都会识别；没有取件码时显示“待取件”", "pickup_enabled", true));
+        box.addView(divider());
+        TextView note = line("取件卡默认保留 48 小时，收到“已取出 / 已失效”后自动撤岛。普通消息同时到达时，主位 / 侧位由系统实时活动排布决定。", 12, sub, false);
+        note.setPadding(0, dp(10), 0, dp(4));
+        box.addView(note);
+        return box;
+    }
+
     private LinearLayout callCard() {
         LinearLayout box = section(R.drawable.ic_call, "通话岛 · 实时状态");
         box.addView(switchRow("通话上岛", "微信、QQ、TIM 及其他第三方通话", "call_island", true));
@@ -803,15 +950,10 @@ public final class MainActivity extends Activity {
 
         String listenerText = connected ? "已授权，监听服务已连接"
                 : granted ? "已授权但服务未连接，正在自动重绑" : "已被系统关闭，收不到通知";
-        content.addView(stateRow("通知使用权", listenerText, connected ? null : granted ? "立即重绑" : "去开启",
-                connected, v -> {
-                    if (granted && !connected) {
-                        Reconnect.request(MainActivity.this);
-                        toast("已请求系统重新绑定，若仍无效请到系统设置里关开一次");
-                    } else {
-                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                    }
-                }));
+        // 不管当前是否已连接，都直接跳到系统的「通知使用权」页面；
+        // OEM 经常在重启后把这里关掉，行内不再做“立即重绑”的误导性操作。
+        content.addView(stateRow("通知使用权", listenerText, "去设置", connected,
+                v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
         content.addView(stateRow("无障碍保活", a11y ? "已开启，后台不易被清理" : "未开启，后台容易被清理",
                 a11y ? null : "去开启", a11y, v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         content.addView(stateRow("系统「显示实时活动」", promoted ? "已具备上岛资格，若岛上无卡片请到系统设置确认开关"
@@ -892,12 +1034,34 @@ public final class MainActivity extends Activity {
     }
 
     private View scopeRow() {
-        return actionRow("选择应用", "已选择 " + P.scope(this).size() + " 个应用",
-                v -> AppPicker.show(this, () -> {
-                    Bridge.reload();
-                    BannerBlocker.onScopeChanged(MainActivity.this);
-                    rebuildKeepingScroll();
-                }));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(line("选择应用", 15, text, true));
+        scopeSummary = line("已选择 " + P.scope(this).size() + " 个应用", 12, sub, false);
+        texts.addView(scopeSummary, gap(3));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView arrow = line("›", 18, disabled, false);
+        arrow.setPadding(dp(8), 0, 0, 0);
+        row.addView(arrow);
+        row.setOnClickListener(v -> AppPicker.show(this, () -> {
+            Bridge.reload();
+            BannerBlocker.onScopeChanged(MainActivity.this);
+            updateScopeSummary();
+            refreshPreview();
+        }));
+        return row;
+    }
+
+    private void updateScopeSummary() {
+        if (scopeSummary != null) {
+            scopeSummary.setText("已选择 " + P.scope(this).size() + " 个应用");
+        }
     }
 
     private View displayLeftRow() {

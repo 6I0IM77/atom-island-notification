@@ -55,6 +55,7 @@ public final class Bridge extends NotificationListenerService {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) for (StatusBarNotification sbn : active) handle(sbn);
         } catch (Throwable t) { Log.w("LI", "restore active notifications", t); }
+        Pickup.restore(this);
     }
 
     @Override
@@ -64,6 +65,7 @@ public final class Bridge extends NotificationListenerService {
         // 被系统解绑（清后台、强行停止、内存回收）时，权限通常还在；主动请求重绑，
         // 否则只能等下一次进程启动，表现就是"通知使用权老是被关掉"。
         Reconnect.request(this);
+        ListenerGuard.ensure(this);
     }
 
     @Override
@@ -195,6 +197,11 @@ public final class Bridge extends NotificationListenerService {
                         || Calls.finishedCall(n)) return;
             } else return;
         }
+        // 取件通知可能来自任意应用，也可能来自短信或聊天转发，因此必须在消息范围过滤之前识别。
+        if (P.on(c, "pickup_enabled", true)) {
+            PickupCodes.Match pickup = PickupCodes.parse(data.title, data.body, data.alt, pkg);
+            if (Pickup.handle(c, pickup, pkg, n.contentIntent)) return;
+        }
         if (!P.scope(c).contains(pkg)) return;
         String channelId = n.getChannelId();
         ChannelLearner.learn(c, pkg, channelId);
@@ -231,10 +238,12 @@ public final class Bridge extends NotificationListenerService {
         MsgStore.Entry active = MsgStore.active();
         if (active != null) Island.postMessage(c, active);
         Calls.refresh(c);
+        if (!P.on(c, "pickup_enabled", true)) Pickup.cancel(c);
+        else Pickup.restore(c);
     }
 
     private static final class Payload {
-        String title = "", conversation = "", body = "";
+        String title = "", conversation = "", body = "", alt = "";
         int number = 1;
         Bitmap avatar;
     }
@@ -246,6 +255,7 @@ public final class Bridge extends NotificationListenerService {
         out.title = clean(str(ex, Notification.EXTRA_TITLE));
         out.conversation = clean(str(ex, Notification.EXTRA_CONVERSATION_TITLE));
         out.body = first(str(ex, Notification.EXTRA_BIG_TEXT), str(ex, Notification.EXTRA_TEXT));
+        out.alt = pickupAlt(ex);
         if (out.conversation.isEmpty()) out.conversation = out.title;
         if (out.title.isEmpty()) out.title = out.conversation;
         List<Notification.MessagingStyle.Message> messages = messages(ex);
@@ -336,5 +346,21 @@ public final class Bridge extends NotificationListenerService {
         if (ex == null) return "";
         CharSequence t = ex.getCharSequence(key);
         return t == null ? "" : t.toString();
+    }
+
+    /** 取件短信常把“到站/取件”放在 subText、infoText 或文本行里，一起交给解析器。 */
+    private static String pickupAlt(Bundle ex) {
+        if (ex == null) return "";
+        StringBuilder out = new StringBuilder();
+        for (String key : new String[]{Notification.EXTRA_SUB_TEXT,
+                Notification.EXTRA_INFO_TEXT, Notification.EXTRA_CONVERSATION_TITLE}) {
+            CharSequence v = ex.getCharSequence(key);
+            if (v != null && v.length() > 0) out.append(v).append('\u0001');
+        }
+        CharSequence[] lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (lines != null) for (CharSequence line : lines) {
+            if (line != null && line.length() > 0) out.append(line).append('\u0001');
+        }
+        return out.toString();
     }
 }

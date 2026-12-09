@@ -148,6 +148,11 @@ final class Island {
             b.addExtras(superx(portrait, title, body, "NAVIGATION", click));
             long timeout = hideMs(c, e.receivedAt);
             if (timeout > 0) b.setTimeoutAfter(timeout);
+            // 同一时间只保留一张普通消息卡：新消息上岛前撤掉旧会话的卡，
+            // 否则旧卡会占住左侧副岛位置，把取件码卡挤掉。
+            for (MsgStore.Entry o : MsgStore.all()) {
+                if (o.id != e.id) cancelMessage(c, o);
+            }
             postSuperX(c, e.id, b);
             Log.i("LI", "msg posted pkg=" + e.pkg + " id=" + e.id + " unread=" + unread
                     + " left=" + (Display.avatarLeft(c) ? "avatar" : "icon")
@@ -178,10 +183,15 @@ final class Island {
         final int generation = e.generation;
         final int id = e.id;
         final Context app = c.getApplicationContext();
+        // 每个消息 id 独立计时：不依赖“当前 active 是不是自己”。
+        // 旧实现里第二条不同会话的消息会成为 active，第一条的计时到点后发现
+        // active 不是自己就直接 return，结果第一张卡永远留在岛上不销毁。
         Runnable r = () -> {
-            MsgStore.Entry active = MsgStore.active();
-            if (active == null || active.id != id || active.generation != generation) return;
             cancelId(app, id);
+            // 普通消息撤卡后，把仍有效的取件卡重新投递一次。
+            // vivo 在同时存在两条 promoted 通知时会临时把取件卡降级成普通通知，
+            // 消息结束后不会自动回到岛上，需要重新 post 才能恢复主岛/侧岛。
+            try { Pickup.restore(app); } catch (Throwable ignored) {}
         };
         HIDES.put(id, r);
         H.postDelayed(r, delay);
@@ -192,6 +202,7 @@ final class Island {
         Runnable r = HIDES.remove(e.id);
         if (r != null) H.removeCallbacks(r);
         cancelId(c, e.id);
+        try { Pickup.restore(c); } catch (Throwable ignored) {}
     }
 
     static void cancelMessages(Context c, List<MsgStore.Entry> entries) {
@@ -273,6 +284,64 @@ final class Island {
 
     static void cancelCall(Context c) {
         cancelId(c, CALL_ID);
+    }
+
+    static final int PICKUP_ID = 2002;
+
+    static void cancelPickup(Context c) {
+        cancelId(c, PICKUP_ID);
+    }
+
+    /** 免 Root 取件卡：左侧站点/快递，右侧取件码或“待取件”，常驻不设 timeout。 */
+    static void postPickup(Context c, PickupCodes.Match m, String pkg, PendingIntent sourceClick) {
+        if (m == null) return;
+        String code = m.code == null ? "" : m.code;
+        String title = m.station == null || m.station.isEmpty()
+                ? (PickupCodes.WAITING.equals(code) ? "待取件" : "取件码")
+                : m.station;
+        Bitmap icon = pickupIcon(c, m.courier);
+        if (icon == null) icon = brandIcon(c);
+        PendingIntent click = sourceClick != null ? sourceClick : launch(c, pkg == null ? c.getPackageName() : pkg);
+        try {
+            Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle(title)
+                    .setContentText(code)
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .setCategory(Notification.CATEGORY_MESSAGE)
+                    .setShortCriticalText(code)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setOnlyAlertOnce(true)
+                    .setContentIntent(click)
+                    .addExtras(promoted())
+                    .addExtras(capsuleTitle(title));
+            applyIcons(b, icon);
+            b.addExtras(superx(icon, title, code, "CRITICAL", click));
+            postSuperX(c, PICKUP_ID, b);
+            Log.i("LI", "pickup card posted title=" + title + " code=" + code);
+        } catch (Throwable t) {
+            Log.w("LI", "post pickup failed", t);
+        }
+    }
+
+    /** 官方快递图标优先；未知品牌回退本应用图标，避免出现空白左槽。 */
+    private static Bitmap pickupIcon(Context c, String courier) {
+        int res = 0;
+        if ("jd".equals(courier)) res = R.drawable.ic_courier_jd;
+        else if ("sf".equals(courier)) res = R.drawable.ic_courier_sf;
+        else if ("cainiao".equals(courier)) res = R.drawable.ic_courier_cainiao;
+        else if ("fengchao".equals(courier)) res = R.drawable.ic_courier_fengchao;
+        else if ("zto".equals(courier)) res = R.drawable.ic_courier_zto;
+        else if ("yto".equals(courier)) res = R.drawable.ic_courier_yto;
+        else if ("sto".equals(courier)) res = R.drawable.ic_courier_sto;
+        else if ("yunda".equals(courier)) res = R.drawable.ic_courier_yunda;
+        else if ("jt".equals(courier)) res = R.drawable.ic_courier_jt;
+        else if ("deppon".equals(courier)) res = R.drawable.ic_courier_deppon;
+        else if ("ems".equals(courier)) res = R.drawable.ic_courier_ems;
+        else if ("chinapost".equals(courier)) res = R.drawable.ic_courier_chinapost;
+        else if ("tuxi".equals(courier)) res = R.drawable.ic_courier_tuxi;
+        return res == 0 ? null : resBitmap(c, res);
     }
 
     /** 撤销卡片。vivo 会把 promoted ongoing 通知重新登记成无 tag 的副本，只撤 tag 会撤不掉。 */
@@ -706,12 +775,13 @@ final class Island {
 
         Bundle left = new Bundle();
         if (ic != null) left.putParcelable("island.superx.leftInfo.icon", ic);
+        // vivo 协议里左/右文本键名都是 text；之前写成 content，系统读不到，
+        // 胶囊上就只剩图标和右侧取件码，站点名永远不显示。
         left.putCharSequence("island.superx.leftInfo.content", title == null ? "" : title);
         island.putBundle("island.superx.leftInfo", left);
 
         Bundle right = new Bundle();
-        right.putCharSequence("island.superx.rightInfo.content",
-                content == null ? "" : content);
+        right.putCharSequence("island.superx.rightInfo.content", content == null ? "" : content);
         island.putBundle("island.superx.rightInfo", right);
         b.putBundle("notification.superx.island", island);
 

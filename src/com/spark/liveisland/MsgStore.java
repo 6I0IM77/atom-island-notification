@@ -77,6 +77,11 @@ final class MsgStore {
         return activeKey == null ? null : ENTRIES.get(activeKey);
     }
 
+    /** 当前所有消息条目，用于新消息上岛时撤掉旧卡。 */
+    static synchronized List<Entry> all() {
+        return new ArrayList<>(ENTRIES.values());
+    }
+
     static synchronized Entry remove(String key) {
         Entry e = ENTRIES.remove(key);
         if (e != null && key.equals(activeKey)) activeKey = null;
