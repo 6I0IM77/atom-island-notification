@@ -33,6 +33,7 @@ final class Island {
     static final int CALL_ID = 2001;
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static final Map<Integer, Runnable> HIDES = new HashMap<>();
+    private static boolean postingMessage;
 
     static NotificationManager nm(Context c) {
         return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -118,6 +119,8 @@ final class Island {
         String body = Display.body(c, app, sender, e.body);
         int unread = MsgStore.unread(e.pkg);
         try {
+            postingMessage = true;
+            Charging.yieldForMessage(c);
             Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
                     .setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle(title)
@@ -160,6 +163,9 @@ final class Island {
             scheduleHide(c, e);
         } catch (Throwable t) {
             Log.w("LI", "post message failed", t);
+            try { Charging.allowAfterMessage(c); } catch (Throwable ignored) {}
+        } finally {
+            postingMessage = false;
         }
     }
 
@@ -192,6 +198,7 @@ final class Island {
             // vivo 在同时存在两条 promoted 通知时会临时把取件卡降级成普通通知，
             // 消息结束后不会自动回到岛上，需要重新 post 才能恢复主岛/侧岛。
             try { Pickup.restore(app); } catch (Throwable ignored) {}
+            if (!postingMessage) Charging.allowAfterMessage(app);
         };
         HIDES.put(id, r);
         H.postDelayed(r, delay);
@@ -203,6 +210,7 @@ final class Island {
         if (r != null) H.removeCallbacks(r);
         cancelId(c, e.id);
         try { Pickup.restore(c); } catch (Throwable ignored) {}
+        if (!postingMessage) Charging.allowAfterMessage(c);
     }
 
     static void cancelMessages(Context c, List<MsgStore.Entry> entries) {
@@ -290,6 +298,121 @@ final class Island {
 
     static void cancelPickup(Context c) {
         cancelId(c, PICKUP_ID);
+    }
+
+    static final int DOWNLOAD_ID = 2003;
+
+    static void cancelDownload(Context c) {
+        cancelId(c, DOWNLOAD_ID);
+    }
+
+    static final int CHARGE_ID = 2004;
+
+    static void cancelCharge(Context c) {
+        cancelId(c, CHARGE_ID);
+    }
+
+    /** 免 Root 充电岛：左侧官方单/双闪电图标，右侧当前电量；点击打开系统电池设置。 */
+    static void postCharge(Context c, int percent, boolean full, boolean fast) {
+        // 官方充电图标是透明底闪电，不能走 applyIcons 的圆角黑底裁切，否则胶囊左槽会多出一个深色方块。
+        // resBitmap 输出了保持官方宽高比的透明方形画布，直接作为通知图标与 SuperX 左槽图标使用。
+        Bitmap icon = resBitmap(c, fast ? R.drawable.vivo_super_flash_charge : R.drawable.vivo_green_charge);
+        if (icon == null) icon = resBitmap(c, R.drawable.ic_charge_island);
+        if (icon == null) icon = brandIcon(c);
+        // 系统会给 SuperX 左槽图标垫一层深色圆角底板；用纯黑底填满图标画布，和黑色胶囊融为一体，
+        // 视觉上只留下官方闪电本身，不再出现圆角矩形色块。
+        if (icon != null) {
+            try {
+                // 系统左槽会按圆角方块裁切图标；官方双闪电的尖角贴边，直接铺满会被切掉。
+                // 先把闪电缩到画布 84% 并居中，四周留出安全边距，再铺纯黑底盖住系统底板。
+                int size = Math.max(icon.getWidth(), icon.getHeight());
+                Bitmap solid = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(solid);
+                cv.drawColor(0xFF000000);
+                int inner = Math.round(size * 0.84f);
+                int off = (size - inner) / 2;
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                cv.drawBitmap(icon, new Rect(0, 0, icon.getWidth(), icon.getHeight()),
+                        new RectF(off, off, off + inner, off + inner), p);
+                icon = solid;
+            } catch (Throwable ignored) {}
+        }
+        String title = full ? "已充满" : fast ? "超快充电" : "正在充电";
+        String right = Math.max(0, Math.min(100, percent)) + "%";
+        PendingIntent click = batterySettings(c);
+        try {
+            Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle(title)
+                    .setContentText(right)
+                    .setSubText(right)
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setShortCriticalText(right)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setOnlyAlertOnce(true)
+                    .setContentIntent(click)
+                    .addExtras(promoted())
+                    .addExtras(capsuleTitle(title));
+            if (!full && percent >= 0) b.setProgress(100, percent, false);
+            if (icon != null) {
+                b.setLargeIcon(icon);
+                b.setSmallIcon(Icon.createWithBitmap(icon));
+            }
+            b.addExtras(superx(icon, title, right, "NAVIGATION", click));
+            postSuperX(c, CHARGE_ID, b);
+        } catch (Throwable t) {
+            Log.w("LI", "post charge failed", t);
+        }
+    }
+
+    private static PendingIntent batterySettings(Context c) {
+        Intent i = new Intent(Intent.ACTION_POWER_USAGE_SUMMARY);
+        try {
+            if (i.resolveActivity(c.getPackageManager()) == null) {
+                i = new Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS);
+            }
+        } catch (Throwable ignored) {
+            i = new Intent(android.provider.Settings.ACTION_SETTINGS);
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(c, 3001, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** 免 Root 下载进度卡：左侧应用图标，右侧百分比/下载中；常驻并随进度原地更新。 */
+    static void postDownload(Context c, Downloads.Item d) {
+        if (d == null) return;
+        String title = d.label == null || d.label.isEmpty() ? "下载中" : d.label;
+        String right = d.indeterminate ? "下载中" : d.percent + "%";
+        Bitmap icon = d.icon != null ? d.icon : appIcon(c, d.pkg);
+        if (icon == null) icon = brandIcon(c);
+        PendingIntent click = d.click != null ? d.click : launch(c, d.pkg == null ? c.getPackageName() : d.pkg);
+        try {
+            Notification.Builder b = new Notification.Builder(c, P.CH_ISLAND)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle(title)
+                    .setContentText(right)
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .setCategory(Notification.CATEGORY_PROGRESS)
+                    .setShortCriticalText(right)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setOnlyAlertOnce(true)
+                    .setContentIntent(click)
+                    .addExtras(promoted())
+                    .addExtras(capsuleTitle(title));
+            if (d.indeterminate || d.max <= 0) b.setProgress(0, 0, true);
+            else b.setProgress(d.max, d.progress, false);
+            applyIcons(b, icon);
+            b.addExtras(superxProgress(icon, title, right, d.indeterminate || d.max <= 0 ? -1 : d.percent,
+                    d.indeterminate || d.max <= 0, "NAVIGATION", click));
+            postSuperX(c, DOWNLOAD_ID, b);
+            Log.i("LI", "download card posted title=" + title + " right=" + right);
+        } catch (Throwable t) {
+            Log.w("LI", "post download failed", t);
+        }
     }
 
     /** 免 Root 取件卡：左侧站点/快递，右侧取件码或“待取件”，常驻不设 timeout。 */
@@ -726,6 +849,16 @@ final class Island {
      */
     private static Bundle superx(Bitmap icon, CharSequence title, CharSequence content,
             String scene, PendingIntent click) {
+        return superxProgress(icon, title, content, -1, false, scene, click);
+    }
+
+    /**
+     * 右侧样式：progress >= 0 时把进度圆环画成右侧图标（模板 4 的 icon 槽），
+     * 其余情况显示普通文本。实测原生 rightTemplate=2 在部分 OriginOS 7 机型上会被系统忽略并回退成文本，
+     * 自绘圆环位图走普通图标槽，兼容性更稳。
+     */
+    private static Bundle superxProgress(Bitmap icon, CharSequence title, CharSequence content,
+            int progress, boolean indeterminate, String scene, PendingIntent click) {
         Icon ic = icon == null ? null : Icon.createWithBitmap(icon);
         Bundle b = new Bundle();
         // 系统侧私有标记：vivo 自家应用（如 com.vivo.assistant）发布超级岛卡片时会带这一项
@@ -765,6 +898,7 @@ final class Island {
 
         Bundle island = new Bundle();
         // 左侧：图片+文本（1）；右侧：文本（4，只给 content 时系统会退化成 102 纯文本并自动跑马灯）
+        boolean ring = !indeterminate && progress >= 0;
         island.putInt("island.superx.leftTemplate", 1);
         island.putInt("island.superx.rightTemplate", 4);
         island.putInt("island.superx.showTime", 5);
@@ -781,7 +915,16 @@ final class Island {
         island.putBundle("island.superx.leftInfo", left);
 
         Bundle right = new Bundle();
-        right.putCharSequence("island.superx.rightInfo.content", content == null ? "" : content);
+        if (ring) {
+            Bitmap ringBitmap = ringBitmap(progress);
+            if (ringBitmap != null) {
+                right.putParcelable("island.superx.rightInfo.icon", Icon.createWithBitmap(ringBitmap));
+            } else {
+                right.putCharSequence("island.superx.rightInfo.content", content == null ? "" : content);
+            }
+        } else {
+            right.putCharSequence("island.superx.rightInfo.content", content == null ? "" : content);
+        }
         island.putBundle("island.superx.rightInfo", right);
         b.putBundle("notification.superx.island", island);
 
@@ -791,6 +934,38 @@ final class Island {
         capsule.putString("notification.superx.capsule.content", content == null ? "" : content.toString());
         b.putBundle("notification.superx.capsule", capsule);
         return b;
+    }
+
+    /** 把进度画成白色圆环位图，透明底，四周留安全边距，供右岛图标槽使用。 */
+    private static Bitmap ringBitmap(int progress) {
+        try {
+            int size = 128;
+            int pct = Math.max(0, Math.min(100, progress));
+            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(bmp);
+            float cx = size / 2f;
+            float cy = size / 2f;
+            float stroke = size * 0.11f;
+            float radius = (size - stroke) / 2f - size * 0.10f;
+            Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+            track.setStyle(Paint.Style.STROKE);
+            track.setStrokeWidth(stroke);
+            track.setColor(0x40FFFFFF);
+            cv.drawCircle(cx, cy, radius, track);
+            if (pct > 0) {
+                Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+                arc.setStyle(Paint.Style.STROKE);
+                arc.setStrokeWidth(stroke);
+                arc.setStrokeCap(Paint.Cap.ROUND);
+                arc.setColor(0xFFFFFFFF);
+                RectF oval = new RectF(cx - radius, cy - radius, cx + radius, cy + radius);
+                cv.drawArc(oval, -90f, Math.max(2f, 360f * pct / 100f), false, arc);
+            }
+            return bmp;
+        } catch (Throwable t) {
+            Log.w("LI", "ring bitmap failed", t);
+            return null;
+        }
     }
 
     /** 结束卡片：operation=2 + 空场景包，同一 tag/id 覆盖。 */

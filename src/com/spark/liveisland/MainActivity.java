@@ -202,6 +202,8 @@ public final class MainActivity extends Activity {
         col.addView(messageCard(), gap(14));
         col.addView(pickupCard(), gap(14));
         col.addView(callCard(), gap(14));
+        col.addView(downloadCard(), gap(14));
+        col.addView(chargingCard(), gap(14));
         col.addView(retentionCard(), gap(14));
         col.addView(tipsCard(), gap(14));
         col.addView(footer(), gap(18));
@@ -464,7 +466,7 @@ public final class MainActivity extends Activity {
 
     private String versionName() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (Exception e) { return "1.0.3"; }
+        catch (Exception e) { return "1.0.4"; }
     }
 
     private void checkLatest(TextView button, TextView result) {
@@ -801,6 +803,18 @@ public final class MainActivity extends Activity {
         box.addView(divider());
         box.addView(sliderRow("计时延迟补偿", "call_settle_ms", 2000, 0, 3000, 100, "毫秒"));
         box.addView(divider());
+        return box;
+    }
+
+    private LinearLayout downloadCard() {
+        LinearLayout box = section(R.drawable.ic_timer, "下载岛 · 下载进度");
+        box.addView(switchRow("下载进度上岛", "选中应用出现下载进度通知时优先显示，左侧应用图标、右侧圆环进度；下载期间消息暂存，结束后恢复显示", "download_island", true));
+        return box;
+    }
+
+    private LinearLayout chargingCard() {
+        LinearLayout box = section(R.drawable.ic_charge_island, "充电岛 · 充电状态");
+        box.addView(switchRow("充电常驻", "插电显示当前电量与超快充电状态，使用官方单/双闪电图标；默认关闭，避免与系统原生充电岛重叠", "charging_island", false));
         return box;
     }
 

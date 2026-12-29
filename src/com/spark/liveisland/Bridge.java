@@ -54,6 +54,10 @@ public final class Bridge extends NotificationListenerService {
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) for (StatusBarNotification sbn : active) handle(sbn);
+            final StatusBarNotification[] snapshot = active;
+            WORK.execute(() -> {
+                try { Downloads.reconcile(this, snapshot); } catch (Throwable t) { Log.w("LI", "reconcile downloads failed", t); }
+            });
         } catch (Throwable t) { Log.w("LI", "restore active notifications", t); }
         Pickup.restore(this);
     }
@@ -62,6 +66,7 @@ public final class Bridge extends NotificationListenerService {
     public void onListenerDisconnected() {
         Log.i("LI", "listener disconnected");
         super.onListenerDisconnected();
+        WORK.execute(() -> { try { Downloads.clear(this); } catch (Throwable ignored) {} });
         // 被系统解绑（清后台、强行停止、内存回收）时，权限通常还在；主动请求重绑，
         // 否则只能等下一次进程启动，表现就是"通知使用权老是被关掉"。
         Reconnect.request(this);
@@ -76,6 +81,12 @@ public final class Bridge extends NotificationListenerService {
     }
 
     static boolean connected() { return instance != null; }
+
+    static StatusBarNotification[] activeNotifications() {
+        Bridge b = instance;
+        if (b == null) return null;
+        try { return b.getActiveNotifications(); } catch (Throwable t) { return null; }
+    }
 
     /**
      * 同一包名下仍在进行的通话通知。微信在响铃 → 通话中的过程中可能换 key，
@@ -156,6 +167,7 @@ public final class Bridge extends NotificationListenerService {
         Long until = SUPPRESSED.get(sbn.getKey());
         if (until != null && android.os.SystemClock.elapsedRealtime() < until) return;
         WORK.execute(() -> {
+            Downloads.onRemoved(this, sbn);
             Calls.onRemoved(this, sbn);
             MsgStore.Entry gone = MsgStore.remove(sbn.getKey());
             if (gone != null) Island.cancelMessage(this, gone);
@@ -203,6 +215,8 @@ public final class Bridge extends NotificationListenerService {
             if (Pickup.handle(c, pickup, pkg, n.contentIntent)) return;
         }
         if (!P.scope(c).contains(pkg)) return;
+        // 下载进度通知只在选中的应用内识别；下载期间消息暂存，结束后恢复。
+        if (Downloads.onPosted(c, sbn)) return;
         String channelId = n.getChannelId();
         ChannelLearner.learn(c, pkg, channelId);
         BannerBlocker.onChannelLearned(c, pkg, channelId);
@@ -215,7 +229,11 @@ public final class Bridge extends NotificationListenerService {
         MsgStore.Entry e = MsgStore.post(sbn.getKey(), pkg, conversation, data.title,
                 data.body, fingerprint, data.number, n.contentIntent, data.avatar, sbn.getPostTime());
         if (e != null) {
-            Island.postMessage(c, e);
+            if (Downloads.isActive() && P.on(c, "download_island", true)) {
+                Log.i("LI", "message queued during download key=" + e.key);
+            } else {
+                Island.postMessage(c, e);
+            }
         }
     }
 
@@ -230,16 +248,23 @@ public final class Bridge extends NotificationListenerService {
     private void settingsChanged() {
         Context c = getApplicationContext();
         if (!P.on(c, "enabled", true)) {
+            Downloads.clear(c);
+            Charging.reset(c);
             Island.cancelMessages(c, MsgStore.clear());
             Calls.clear(c);
             return;
         }
+        if (!P.on(c, "download_island", true)) Downloads.clearAndResume(c);
         Island.cancelMessages(c, MsgStore.filter(P.scope(c)));
         MsgStore.Entry active = MsgStore.active();
-        if (active != null) Island.postMessage(c, active);
+        if (active != null && !(Downloads.isActive() && P.on(c, "download_island", true))) {
+            Island.postMessage(c, active);
+        }
         Calls.refresh(c);
         if (!P.on(c, "pickup_enabled", true)) Pickup.cancel(c);
         else Pickup.restore(c);
+        if (!P.on(c, "charging_island", false)) Charging.cancel(c);
+        else Charging.refresh(c);
     }
 
     private static final class Payload {

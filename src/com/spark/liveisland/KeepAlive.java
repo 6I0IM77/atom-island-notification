@@ -66,7 +66,14 @@ public final class KeepAlive extends Service {
     }
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        Charging.start(this);
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        Charging.start(this);
         try {
             Notification n = card();
             if (Build.VERSION.SDK_INT >= 34) {
@@ -95,6 +102,7 @@ public final class KeepAlive extends Service {
     @Override
     public void onDestroy() {
         arm(this);
+        Charging.stop(this);
         super.onDestroy();
     }
 
