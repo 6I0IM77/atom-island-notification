@@ -8,7 +8,6 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -77,14 +76,12 @@ final class AppPicker {
         boolean dark = (a.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        int card = dark ? 0xFF1F2B3D : 0xFFFFFFFF;
-        int cardAlt = dark ? 0xFF253244 : 0xFFF2F6FC;
-        int border = dark ? 0xFF3D4E66 : 0xFFE2E8F1;
-        int text = dark ? 0xFFF2F6FB : 0xFF16202C;
-        int sub = dark ? 0xFFA6B6C7 : 0xFF6B7C8F;
-        int accent = dark ? 0xFF6FA8FF : 0xFF2F7BFF;
-        int segBg = dark ? 0xFF304054 : 0xFFE6ECF5;
-        int softAccent = dark ? 0x246FA8FF : 0x1F2F7BFF;
+        int cardAlt = dark ? 0x556080AE : 0x9BFFFFFF;
+        int border = dark ? 0x649EBDE0 : 0x5040679A;
+        int text = dark ? 0xFFF6FBFF : 0xFF102140;
+        int sub = dark ? 0xFFC3D5EF : 0xFF384F70;
+        int accent = dark ? 0xFF92D5FF : 0xFF164FCA;
+        int softAccent = dark ? 0x346FA8FF : 0x242F7BFF;
 
         Set<String> draft = new HashSet<>(P.scope(a));
         draft.retainAll(packages(rows));
@@ -93,14 +90,13 @@ final class AppPicker {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 16);
         root.setPadding(pad, dp(a, 8), pad, dp(a, 8));
-        root.setBackground(round(a, card, 26));
 
         EditText search = new EditText(a);
         search.setHint("搜索应用名或包名");
         search.setHintTextColor(sub);
         search.setTextColor(text);
         search.setSingleLine(true);
-        search.setBackground(round(a, segBg, 14));
+        search.setBackground(Glass.track(a, dark));
         search.setPadding(dp(a, 14), dp(a, 11), dp(a, 14), dp(a, 11));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.bottomMargin = dp(a, 12);
@@ -119,8 +115,8 @@ final class AppPicker {
         root.addView(bulk, bp);
 
         ListView list = new ListView(a);
-        list.setDivider(null);
-        list.setDividerHeight(0);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        list.setDividerHeight(dp(a, 6));
         list.setSelector(android.R.color.transparent);
         list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
         Adapter adapter = new Adapter(a, rows, draft, cardAlt, border, text, sub, accent);
@@ -142,6 +138,7 @@ final class AppPicker {
                     saved.run();
                 }).setNegativeButton("取消", null).create();
         d.show();
+        d.getWindow().setBackgroundDrawable(Glass.dialog(a, dark));
         d.getButton(DialogInterface.BUTTON_POSITIVE).setTextColor(accent);
         d.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(sub);
     }
@@ -174,10 +171,7 @@ final class AppPicker {
 
         Switch sw = new Switch(a);
         sw.setChecked(P.on(a, P.KEY_BLOCK_BANNER, false));
-        sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        sw.setTrackTintList(new ColorStateList(
-                new int[][]{{android.R.attr.state_checked}, new int[]{}},
-                new int[]{accent, dark ? 0xFF3F4E62 : 0xFFCFD8E3}));
+        Glass.styleSwitch(sw, dark);
         row.addView(sw);
         box.addView(row);
 
@@ -214,7 +208,7 @@ final class AppPicker {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextSize(12);
         t.setPadding(dp(c, 14), dp(c, 7), dp(c, 14), dp(c, 7));
-        t.setBackground(round(c, bg, 14));
+        t.setBackground(round(c, bg, 22));
         return t;
     }
 
@@ -269,9 +263,7 @@ final class AppPicker {
             rowBg.setStroke(Math.max(1, dp(activity, 1)), border);
             row.setBackground(rowBg);
             row.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-            rlp.bottomMargin = dp(activity, 10);
-            row.setLayoutParams(rlp);
+            row.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
 
             Row item = getItem(pos);
             ImageView icon = new ImageView(activity);
